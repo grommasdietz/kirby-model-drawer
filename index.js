@@ -1,712 +1,708 @@
+/**
+ * Opens page and file views in a drawer.
+ *
+ * - `modelDrawer()` turns a native model view into a drawer
+ * - `k-page-drawer` and `k-file-drawer` are the drawers of the
+ *   routes `pages/(:any)`, `(pages/[^/]+)/files/(:any)` and
+ *   `(site)/files/(:any)`, e.g. `$panel.drawer.open("pages/notes")`
+ * - `k-drawer-languages-dropdown` switches the language in place
+ * - after a dialog reloads the view, the drawer opens again
+ */
 (() => {
-	const pageIdPath = (id) =>
-		String(id)
-			.split("/")
-			.map((part) => encodeURIComponent(part))
-			.join("/");
+	/**
+	 * Dialog events after which the view reloads, but the model keeps its
+	 * id. The drawer is opened again once the view has been reloaded.
+	 * Other dialogs (delete, change slug, duplicate) move the model away.
+	 */
+	const RESTORABLE = [
+		"page.changeStatus",
+		"page.changeTemplate",
+		"page.changeTitle",
+		"page.sort"
+	];
 
-	panel.plugin("grommas-dietz/pagelist-drawer", {
-		components: {
+	/**
+	 * The drawer to open again after the next view reload
+	 * @type {{ url: string, view: string|null, until: number }|null}
+	 */
+	let restore = null;
+
+	const clone = (value) => JSON.parse(JSON.stringify(value ?? {}));
+	const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+
+	/**
+	 * Opens the drawer again that a dialog closed by reloading the view
+	 */
+	const restoreDrawer = (panel) => {
+		if (restore === null) {
+			return;
+		}
+
+		const { url, view, until } = restore;
+		restore = null;
+
+		if (
+			Date.now() > until ||
+			view !== panel.view.path ||
+			panel.drawer.isOpen === true
+		) {
+			return;
+		}
+
+		panel.drawer.open(new URL(url));
+	};
+
+	/**
+	 * Turns a native model view into a drawer. The drawer keeps its own
+	 * content state, as `$panel.content` belongs to the view behind it,
+	 * and talks to the same `changes` endpoints as the view.
+	 *
+	 * @param {string} view Name of the view component, e.g. `k-page-view`
+	 */
+	const modelDrawer = (view) => ({
+		extends: view,
+		inheritAttrs: false,
+		provide() {
+			return {
+				modelDrawer: this
+			};
+		},
+		props: {
+			breadcrumb: {
+				type: Array,
+				default: () => []
+			},
+			current: {
+				type: Boolean,
+				default: true
+			},
+			icon: String,
+			modelTabs: {
+				type: Array,
+				default: () => []
+			},
+			size: {
+				type: String,
+				default: "large"
+			},
+			title: String,
+			visible: Boolean
+		},
+		// declared, so the drawer listeners of the Panel
+		// are not passed on to the inner `k-drawer`
+		emits: [
+			"cancel",
+			"close",
+			"crumb",
+			"drop",
+			"input",
+			"submit",
+			"success",
+			"tab"
+		],
+		data() {
+			return {
+				isDiscarding: false,
+				isPublishing: false,
+				isSubmitting: false,
+				lastModified: this.lock?.modified ?? null,
+				latest: clone(this.versions?.latest),
+				pendingSave: null,
+				saveAgain: false,
+				saveRequest: null,
+				saveTimer: null,
+				values: clone(this.versions?.changes)
+			};
+		},
+		computed: {
 			/**
-			 * Keep Kirby's native pagelist implementation and only change how
-			 * collection items are opened when `open: drawer` is configured.
+			 * The columns of the current tab with the endpoints of
+			 * each field, as resolved by the native `k-model-form`
 			 */
-			"k-pagelist-field": {
-				extends: "k-pagelist-field",
-				props: {
-					open: {
-						type: String,
-						default: "page"
-					},
-					drawer: {
-						type: Object,
-						default: () => ({})
+			columns() {
+				const columns = {};
+
+				for (const key in this.tab?.columns ?? {}) {
+					const column = this.tab.columns[key];
+					const fields = {};
+
+					for (const name in column.fields ?? {}) {
+						fields[name] = {
+							...column.fields[name],
+							endpoints: {
+								model: this.api,
+								field: this.api + "/fields/" + name
+							},
+							hasDiff: Object.hasOwn(this.diff, name)
+						};
 					}
-				},
-				template: `
-					<k-field
-						:id="id"
-						:class="['k-modellist-field', $attrs.class]"
-						:help="help"
-						:input="false"
-						:label="label"
-						:link="link"
-						:name="name"
-						:required="Boolean(min)"
-						:style="$attrs.style"
-						:type="type"
-					>
-						<template v-if="buttons.length > 0" #options>
-							<k-button-group :buttons="buttons" size="xs" variant="filled" />
-						</template>
 
-						<k-dropzone :disabled="!canDrop" @drop="onDrop">
-							<k-input
-								v-if="isSearching"
-								:autofocus="true"
-								:placeholder="$t('filter') + ' …'"
-								:value="searchterm"
-								class="k-modellist-field-search"
-								icon="search"
-								type="text"
-								@input="searchterm = $event"
-								@keydown.esc="onSearchToggle"
-							/>
+					columns[key] = { ...column, fields };
+				}
 
-							<k-validator v-bind="validator">
-								<div @click.capture="onCollectionClickCapture">
-									<k-collection
-										:columns="state.columns"
-										:empty="emptyProps"
-										:fields="fields"
-										:items="items"
-										:layout="layout"
-										:link="open !== 'drawer'"
-										:pagination="state.pagination"
-										:selected="selected"
-										:selecting="isSelecting"
-										:size="size"
-										:sortable="isSortable"
-										v-on="canAdd ? { empty: onAdd } : {}"
-										@action="onAction"
-										@change="onChange"
-										@paginate="onPaginate"
-										@select="onSelect"
-										@sort="onSort"
-									/>
-								</div>
-							</k-validator>
-						</k-dropzone>
-					</k-field>
-				`,
-				methods: {
-					refreshEvents() {
-						return ["model.update", "page.create"];
-					},
-					onRefresh(response) {
-						if (response?.redirect || response?.reload) {
-							return;
-						}
+				return columns;
+			},
+			content() {
+				return this.values;
+			},
+			diff() {
+				const diff = {};
 
-						this.refresh();
-
-						// The native create dialog returns the created page ID and
-						// this field's endpoint in the successful page.create event.
-						if (
-							this.open !== "drawer" ||
-							response?.event !== "page.create" ||
-							response?.data?.source !== this.endpoints?.field
-						) {
-							return;
-						}
-
-						if (response.data.id) {
-							this.openPage({ id: response.data.id });
-						}
-					},
-					onCollectionClickCapture(event) {
-						if (
-							this.open !== "drawer" ||
-							this.isSelecting === true ||
-							event.button !== 0 ||
-							event.metaKey ||
-							event.ctrlKey ||
-							event.shiftKey ||
-							event.altKey
-						) {
-							return;
-						}
-
-						const target =
-							event.target instanceof Element
-								? event.target
-								: event.target?.parentElement;
-
-						if (!target) {
-							return;
-						}
-
-						if (this.layout === "table") {
-							// The native table layout renders its title as a link.
-							// Intercept only that link; other cells and actions stay native.
-							const link = target.closest(
-								'td[data-column-id="title"] a[href]'
-							);
-
-							if (!link) {
-								return;
-							}
-
-							const href = link.getAttribute("href");
-							const page = this.state.models.find((model) => {
-								const target = model.title?.href ?? model.link;
-
-								if (!target || !href) {
-									return false;
-								}
-
-								try {
-									return (
-										new URL(target, document.baseURI).pathname ===
-										new URL(href, document.baseURI).pathname
-									);
-								} catch {
-									return target === href;
-								}
-							});
-
-							if (!page) {
-								return;
-							}
-
-							event.preventDefault();
-							event.stopPropagation();
-							this.openPage(page);
-							return;
-						}
-
-						// In list/card layouts, k-item emits its click from the root
-						// even when a status or options button was clicked. Delegate
-						// here and ignore interactive controls to avoid opening a drawer
-						// when an item action is used.
-						if (
-							target.closest(
-								'.k-item-options, .k-item-options-checkbox, .k-item-sort-handle, button, a, label, input, select, textarea, [role="button"]'
-							)
-						) {
-							return;
-						}
-
-						const item = target.closest(".k-item[data-id]");
-						const page = this.state.models.find(
-							(model) => model.id === item?.dataset.id
-						);
-
-						if (page) {
-							this.openPage(page);
-						}
-					},
-					openPage(page) {
-						if (!page?.id || !this.endpoints?.field) {
-							return;
-						}
-
-						const path = `${this.endpoints.field}/pages/${pageIdPath(page.id)}`;
-
-						return this.$panel.drawer.open(path).catch((error) => {
-							this.$panel.error(error);
-						});
+				for (const name in this.values) {
+					if (same(this.values[name], this.latest[name]) === false) {
+						diff[name] = this.values[name];
 					}
 				}
-			},
 
-			/**
-			 * Uses Kirby's resolved page-view props and blueprint fields while
-			 * keeping isolated draft state for the drawer editor.
-			 */
-			"k-page-drawer": {
-				extends: "k-page-view",
-				emits: ["cancel", "crumb", "drop", "submit", "tab"],
-				props: {
-					breadcrumb: {
-						type: Array,
-						default: () => []
-					},
-					icon: String,
-					pageTabs: {
-						type: Array,
-						default: () => []
-					},
-					size: {
-						type: String,
-						default: "large"
+				for (const name in this.latest) {
+					if (Object.hasOwn(this.values, name) === false) {
+						diff[name] = null;
 					}
-				},
-				data() {
+				}
+
+				return diff;
+			},
+			/**
+			 * The view tabs for the drawer header, with the number of
+			 * changed fields like the native `k-model-tabs`
+			 */
+			drawerTabs() {
+				const changes = Object.keys(this.diff);
+
+				// tab links would navigate the view behind the drawer
+				return this.modelTabs.map(({ link: _link, ...tab }) => {
+					const count = (tab.fields ?? []).filter((field) =>
+						changes.includes(field.toLowerCase())
+					).length;
+
 					return {
-						drawerLatest: this.cloneContent(this.versions?.latest),
-						drawerContent: this.cloneContent(this.versions?.changes),
-						drawerSaving: false,
-						drawerPublishing: false,
-						drawerDiscarding: false,
-						drawerSavePromise: null,
-						drawerSaveTimer: null,
-						drawerSaveAgain: false,
-						drawerModified: this.lock?.modified ?? null
+						...tab,
+						badge: count > 0 ? { text: count } : undefined
 					};
+				});
+			},
+			hasDiff() {
+				return Object.keys(this.diff).length > 0;
+			},
+			isSaving() {
+				return (
+					this.saveRequest !== null ||
+					this.isPublishing === true ||
+					this.isDiscarding === true
+				);
+			},
+			modified() {
+				return this.lastModified;
+			}
+		},
+		watch: {
+			// new props from the server replace the local state
+			versions(versions) {
+				this.latest = clone(versions?.latest);
+				this.values = clone(versions?.changes);
+				this.isSaved = true;
+			},
+			lock: {
+				deep: true,
+				handler(lock) {
+					this.lastModified = lock?.modified ?? null;
+				}
+			}
+		},
+		mounted() {
+			this.$events.on("success", this.onDialogSuccess);
+		},
+		beforeUnmount() {
+			// the Panel closes drawers without asking them (Escape,
+			// overlay), so pending input is written while closing
+			if (this.isLocked === false && this.isSaved === false) {
+				this.pendingSave = this.flush().catch(() => {});
+				return;
+			}
+
+			this.clearSaveTimer();
+		},
+		unmounted() {
+			this.$events.off("success", this.onDialogSuccess);
+		},
+		template: `
+			<k-drawer
+				:breadcrumb="breadcrumb"
+				:class="['k-model-drawer', $attrs.class]"
+				:current="current"
+				:icon="icon"
+				:size="size"
+				:style="$attrs.style"
+				:tab="tab?.name"
+				:tabs="drawerTabs"
+				:title="title"
+				:visible="visible"
+				@crumb="$emit('crumb', $event)"
+				@submit="onSubmit"
+				@tab="onTab"
+			>
+				<template #options>
+					<k-view-buttons :buttons="buttons" @action="onViewAction">
+						<template #after>
+							<k-form-controls
+								:editor="editor"
+								:has-diff="hasDiff"
+								:is-locked="isLocked"
+								:is-processing="isSaving"
+								:modified="modified"
+								:preview="permissions.preview ? api + '/preview/changes' : false"
+								@discard="onDiscard"
+								@submit="onPublish"
+							/>
+						</template>
+					</k-view-buttons>
+					<k-button
+						:title="$t('grommasdietz.model-drawer.expand')"
+						class="k-drawer-option"
+						icon="expand"
+						@click="onExpand"
+					/>
+				</template>
+
+				<k-file-preview
+					v-if="preview"
+					v-bind="preview"
+					:content="values"
+					:is-locked="isLocked"
+					@input="onInput"
+					@submit="onSubmit"
+				/>
+
+				<div :data-locked="isLocked" class="k-model-form">
+					<k-grid variant="columns">
+						<k-column
+							v-for="(column, key) in columns"
+							:key="api + '-column-' + key"
+							:sticky="column.sticky"
+							:width="column.width"
+						>
+							<k-fieldset
+								:disabled="isLocked"
+								:fields="column.fields"
+								:value="values"
+								@input="onInput"
+								@submit="onSubmit"
+							/>
+						</k-column>
+					</k-grid>
+				</div>
+			</k-drawer>
+		`,
+		methods: {
+			/**
+			 * Opens the language in place: the view behind the drawer
+			 * is loaded in the new language without the drawer state,
+			 * so the Panel keeps the drawer open.
+			 */
+			async changeLanguage(code) {
+				if (!code || code === this.$panel.language.code || !this.current) {
+					return;
+				}
+
+				try {
+					await this.flush();
+
+					if (this.isLocked === false) {
+						await this.request("unlock").catch(() => {});
+					}
+
+					// release the view like the native language switch does
+					if (
+						this.$panel.view.props?.versions &&
+						(await this.$panel.content.unlock()) !== true
+					) {
+						return;
+					}
+
+					await this.$panel.view.reload({
+						query: { language: code },
+						headers: { "x-panel-only": "language,view" }
+					});
+
+					if (this.$panel.language.code === code) {
+						await this.refreshDrawer({ language: undefined });
+					}
+				} catch (error) {
+					this.onError(error);
+				}
+			},
+			clearSaveTimer() {
+				clearTimeout(this.saveTimer);
+				this.saveTimer = null;
+			},
+			/**
+			 * Waits for running saves and writes all pending input
+			 */
+			async flush() {
+				this.clearSaveTimer();
+
+				if (this.saveRequest !== null) {
+					await this.saveRequest;
+				}
+
+				while (this.isSaved === false) {
+					this.clearSaveTimer();
+					await this.save();
+				}
+			},
+			onBeforeUnload(event) {
+				if (this.isSaving === true || this.isSaved === false) {
+					event.preventDefault();
+					event.returnValue = "";
+				}
+
+				if (this.isLocked === false) {
+					this.unlock(this.api);
+				}
+			},
+			onContentSave() {
+				// the native listener belongs to `$panel.content`
+			},
+			onDialogSuccess(response = {}) {
+				const events = [response.event ?? []].flat();
+
+				if (
+					this.current === false ||
+					this.$panel.drawer.isOpen === false ||
+					response.redirect ||
+					response.route ||
+					response.reload === false ||
+					events.some((event) => RESTORABLE.includes(event)) === false
+				) {
+					return;
+				}
+
+				restore = {
+					url: this.$panel.drawer.url().toString(),
+					view: this.$panel.view.path,
+					until: Date.now() + 10000
+				};
+			},
+			async onDiscard() {
+				if (this.isLocked === true || this.isPublishing === true) {
+					return;
+				}
+
+				this.clearSaveTimer();
+				this.isDiscarding = true;
+
+				try {
+					if (this.saveRequest !== null) {
+						await this.saveRequest.catch(() => {});
+					}
+
+					await this.request("discard");
+
+					this.isSaved = true;
+					this.$events.emit("content.discard", {
+						api: this.api,
+						language: this.$panel.language.code
+					});
+
+					// closes the confirmation of the form controls
+					this.$panel.dialog.close();
+					await this.refreshDrawer();
+				} catch (error) {
+					this.onError(error);
+				} finally {
+					this.isDiscarding = false;
+				}
+			},
+			onError(error) {
+				if (
+					error?.key?.startsWith("error.content.lock") === true &&
+					error.details
+				) {
+					this.$panel.dialog.open({
+						component: "k-lock-alert-dialog",
+						props: { lock: error.details },
+						on: {
+							close: () => this.refreshDrawer().catch(() => {})
+						}
+					});
+					return;
+				}
+
+				this.$panel.notification.error(error);
+			},
+			async onExpand() {
+				try {
+					await this.flush();
+					await this.$go(this.link);
+				} catch (error) {
+					this.onError(error);
+				}
+			},
+			onInput(values) {
+				// update the existing object, like `$panel.content.merge()`
+				Object.assign(this.values, values);
+
+				this.isSaved = false;
+				this.scheduleSave();
+			},
+			onModelUpdate({ path } = {}) {
+				if (path === this.api && this.isSubmitting === false) {
+					this.refreshDrawer().catch((error) => this.onError(error));
+				}
+			},
+			/**
+			 * Save button of the form controls:
+			 * publishes the changes and keeps the drawer open
+			 */
+			async onPublish() {
+				if (this.isLocked === true || this.isDiscarding === true) {
+					return;
+				}
+
+				try {
+					if ((await this.publish()) === false) {
+						return;
+					}
+
+					this.$panel.notification.success();
+					this.$events.emit("model.update", { path: this.api });
+				} catch (error) {
+					this.onError(error);
+				}
+			},
+			/**
+			 * Check button, Enter and the save shortcut of the drawer:
+			 * publishes the changes and closes the drawer
+			 */
+			async onSubmit() {
+				if (
+					this.isSubmitting === true ||
+					this.isPublishing === true ||
+					this.isDiscarding === true
+				) {
+					return;
+				}
+
+				this.isSubmitting = true;
+
+				try {
+					const published = this.isLocked === false && (await this.publish());
+
+					await this.$panel.drawer.close();
+
+					if (published === true) {
+						this.$panel.notification.success();
+						this.$events.emit("model.update", { path: this.api });
+					}
+				} catch (error) {
+					this.onError(error);
+				} finally {
+					this.isSubmitting = false;
+				}
+			},
+			async onTab(name) {
+				if (!name || name === this.tab?.name) {
+					return;
+				}
+
+				try {
+					await this.flush();
+					await this.refreshDrawer({ tab: name });
+				} catch (error) {
+					this.onError(error);
+				}
+			},
+			/**
+			 * Actions of view buttons, such as `replace` of the file view
+			 */
+			onViewAction(action) {
+				if (typeof this.onAction === "function") {
+					return this.onAction(action);
+				}
+			},
+			onViewSave() {
+				// the save shortcut submits the drawer form instead
+			},
+			async publish() {
+				await this.flush();
+
+				if (this.hasDiff === false) {
+					return false;
+				}
+
+				this.isPublishing = true;
+
+				try {
+					const values = clone(this.values);
+
+					await this.request("publish", values);
+
+					this.latest = clone(values);
+					this.isSaved = true;
+
+					this.$events.emit("content.publish", {
+						api: this.api,
+						language: this.$panel.language.code,
+						values
+					});
+
+					return true;
+				} finally {
+					this.isPublishing = false;
+				}
+			},
+			/**
+			 * Loads fresh props for this drawer. The history entry is
+			 * updated as well, it is restored when the editor returns
+			 * from a nested drawer.
+			 */
+			async refreshDrawer(query = {}) {
+				const drawer = this.$panel.drawer;
+
+				if (this.current === false || drawer.isOpen === false) {
+					return;
+				}
+
+				drawer.query = Object.fromEntries(
+					Object.entries({ ...drawer.query, ...query }).filter(
+						([, value]) => value !== undefined
+					)
+				);
+
+				await drawer.refresh();
+
+				const index = drawer.history.index(drawer.id);
+
+				if (index !== -1) {
+					drawer.history.replace(index, drawer.state());
+				}
+			},
+			request(action, values = {}) {
+				const language = this.$panel.language.code;
+
+				return this.$api.post(`${this.api}/changes/${action}`, values, {
+					headers: language ? { "x-language": language } : {},
+					silent: action === "save" || action === "unlock"
+				});
+			},
+			async save() {
+				if (this.saveRequest !== null) {
+					this.saveAgain = true;
+					return this.saveRequest;
+				}
+
+				if (this.isSaved === true) {
+					return;
+				}
+
+				const values = clone(this.values);
+
+				this.saveRequest = this.request("save", values);
+
+				try {
+					await this.saveRequest;
+
+					this.isSaved = same(values, this.values);
+					this.lastModified = new Date();
+
+					this.$events.emit("content.save", {
+						api: this.api,
+						language: this.$panel.language.code
+					});
+				} finally {
+					this.saveRequest = null;
+				}
+
+				if (this.saveAgain === true || this.isSaved === false) {
+					this.saveAgain = false;
+					this.scheduleSave();
+				}
+			},
+			scheduleSave() {
+				this.clearSaveTimer();
+
+				this.saveTimer = setTimeout(() => {
+					this.saveTimer = null;
+					this.save().catch((error) => this.onError(error));
+				}, 500);
+			},
+			toNext() {},
+			toPrev() {},
+			/**
+			 * Releases the lock once pending input has been written.
+			 * Unlike `$panel.content.unlockBeaconRequest()`, this does
+			 * not cancel pending saves of the view behind the drawer.
+			 */
+			unlock(api) {
+				const language = this.$panel.language.code;
+
+				const send = () => {
+					const url = this.$panel.url(
+						`${this.$panel.api.endpoint}${api}/changes/unlock`,
+						{ csrf: this.$panel.api.csrf, language }
+					);
+
+					if (navigator.sendBeacon(url) === true) {
+						return;
+					}
+
+					this.$api
+						.post(`${api}/changes/unlock`, {}, {
+							headers: language ? { "x-language": language } : {},
+							silent: true
+						})
+						.catch(() => {});
+				};
+
+				Promise.resolve(this.pendingSave).finally(send);
+			}
+		}
+	});
+
+	window.panel.plugin("grommasdietz/model-drawer", {
+		created(app) {
+			const view = app?.$panel?.view;
+
+			if (!view || view.__gdModelDrawer || typeof view.load !== "function") {
+				return;
+			}
+
+			// `open()`, `reload()` and `$go()` load views through `load()`
+			const load = view.load;
+			view.__gdModelDrawer = true;
+			view.load = async function (...args) {
+				const state = await load.apply(this, args);
+				restoreDrawer(app.$panel);
+				return state;
+			};
+		},
+		components: {
+			"k-file-drawer": modelDrawer("k-file-view"),
+			"k-page-drawer": modelDrawer("k-page-view"),
+			"k-drawer-languages-dropdown": {
+				extends: "k-languages-dropdown",
+				inject: {
+					modelDrawer: {
+						default: null
+					}
 				},
 				computed: {
-					diff() {
-						return this.drawerDiff;
-					},
-					drawerDiff() {
-						const latest = this.drawerLatest ?? {};
-						const current = this.drawerContent ?? {};
-						const diff = {};
-
-						for (const name in current) {
-							if (
-								JSON.stringify(current[name]) !==
-								JSON.stringify(latest[name])
-							) {
-								diff[name] = current[name];
-							}
+					changesBadge() {
+						if (this.hasDiff !== true) {
+							return null;
 						}
 
-						for (const name in latest) {
-							if (!Object.hasOwn(current, name)) {
-								diff[name] = null;
-							}
-						}
-
-						return diff;
-					},
-					hasDiff() {
-						return Object.keys(this.drawerDiff).length > 0;
-					},
-					isSaving() {
-						return (
-							this.drawerSaving ||
-							this.drawerPublishing ||
-							this.drawerDiscarding
-						);
-					},
-					modified() {
-						return this.drawerModified;
-					},
-
-					/**
-					 * Resolve the columns and their fields once per reactive change.
-					 *
-					 * This follows Kirby's native ModelForm.vue implementation.
-					 * In particular, it prevents field definitions from being
-					 * recreated on unrelated component re-renders, e.g. when
-					 * the autosave processing state changes.
-					 */
-					resolvedColumns() {
-						const columns = {};
-
-						for (const key in this.tab?.columns ?? {}) {
-							const column = this.tab.columns[key];
-
-							columns[key] = {
-								...column,
-								fields: this.fieldsWithAdditionalData(column.fields)
-							};
-						}
-
-						return columns;
+						return {
+							theme: this.modelDrawer?.isLocked ? "red" : "orange"
+						};
 					}
 				},
-				watch: {
-					/**
-					 * Only synchronize when Kirby provides a new versions object.
-					 *
-					 * Nested changes are managed locally by the drawer, so a deep
-					 * watcher would unnecessarily reset the local draft state.
-					 */
-					versions(versions) {
-						this.drawerLatest = this.cloneContent(versions?.latest);
-						this.drawerContent = this.cloneContent(versions?.changes);
-						this.isSaved = true;
-					},
-					lock: {
-						deep: true,
-						handler(lock) {
-							this.drawerModified = lock?.modified ?? null;
-						}
-					}
-				},
-				template: `
-					<k-drawer
-						:breadcrumb="breadcrumb"
-						:icon="icon"
-						:id="id"
-						:size="size"
-						:tab="null"
-						:tabs="{}"
-						:title="title"
-						class="k-page-drawer"
-						@cancel="onCancel"
-						@crumb="onCrumb"
-						@drop="$emit('drop', $event)"
-						@submit="onSubmit"
-						@tab="$emit('tab', $event)"
-					>
-						<template #options>
-							<k-view-buttons :buttons="buttons">
-								<template #after>
-									<k-form-controls
-										:editor="editor"
-										:has-diff="hasDiff"
-										:is-locked="isLocked"
-										:is-processing="isSaving"
-										:modified="modified"
-										:preview="permissions.preview ? api + '/preview/changes' : false"
-										@discard="onDiscard"
-										@submit="onSubmit"
-									/>
-								</template>
-							</k-view-buttons>
-						</template>
-
-						<div class="k-page-drawer-content">
-							<nav v-if="pageTabs.length > 1" class="k-tabs k-page-drawer-tabs">
-								<k-button
-									v-for="pageTab in pageTabs"
-									:key="pageTab.name"
-									:current="pageTab.name === tab?.name"
-									class="k-tabs-button"
-									variant="dimmed"
-									@click="selectTab(pageTab.name)"
-								>
-									{{ pageTab.label ?? pageTab.text ?? pageTab.name }}
-								</k-button>
-							</nav>
-
-							<k-grid v-if="tab" variant="columns">
-								<k-column
-									v-for="(column, columnKey) in resolvedColumns"
-									:key="api + '-column-' + columnKey"
-									:width="column.width"
-									:sticky="column.sticky"
-								>
-									<k-fieldset
-										:disabled="isLocked"
-										:fields="column.fields"
-										:value="drawerContent"
-										@input="onInput"
-										@submit="onSubmit"
-									/>
-								</k-column>
-							</k-grid>
-						</div>
-					</k-drawer>
-				`,
 				methods: {
-					apiOptions() {
-						const language = this.$panel.language.code;
-
-						return language
-							? { headers: { "x-language": language } }
-							: {};
-					},
-					clearSaveTimer() {
-						if (this.drawerSaveTimer !== null) {
-							clearTimeout(this.drawerSaveTimer);
-							this.drawerSaveTimer = null;
+					change(language) {
+						if (language.current !== true) {
+							return this.modelDrawer?.changeLanguage(language.code);
 						}
-					},
-					cloneContent(content) {
-						return JSON.parse(JSON.stringify(content ?? {}));
-					},
-					sameContent(first, second) {
-						return JSON.stringify(first) === JSON.stringify(second);
-					},
-					requestChanges(method, values = {}) {
-						return this.$api.post(
-							`${this.api}/changes/${method}`,
-							values,
-							{
-								...this.apiOptions(),
-								...(method === "save" || method === "unlock"
-									? { silent: true }
-									: {})
-							}
-						);
-					},
-					scheduleSave() {
-						this.clearSaveTimer();
-
-						this.drawerSaveTimer = setTimeout(() => {
-							this.drawerSaveTimer = null;
-
-							this.persistChanges().catch((error) => {
-								if (this.showLockError(error) === false) {
-									this.$panel.error(error);
-								}
-							});
-						}, 500);
-					},
-					async persistChanges() {
-						if (this.drawerSaving === true) {
-							this.drawerSaveAgain = true;
-							return this.drawerSavePromise;
-						}
-
-						if (this.isSaved === true) {
-							return;
-						}
-
-						this.drawerSaving = true;
-
-						const snapshot = this.cloneContent(this.drawerContent);
-						const request = this.requestChanges("save", snapshot);
-
-						this.drawerSavePromise = request;
-
-						let succeeded = false;
-
-						try {
-							await request;
-
-							succeeded = true;
-							this.isSaved = this.sameContent(
-								snapshot,
-								this.drawerContent
-							);
-
-							this.drawerModified = new Date();
-
-							this.$events.emit("content.save", {
-								api: this.api,
-								language: this.$panel.language.code
-							});
-						} finally {
-							this.drawerSaving = false;
-							this.drawerSavePromise = null;
-
-							if (
-								succeeded &&
-								(this.drawerSaveAgain || this.isSaved === false)
-							) {
-								this.drawerSaveAgain = false;
-								this.scheduleSave();
-							}
-						}
-					},
-					async flushChanges() {
-						this.clearSaveTimer();
-
-						while (this.isSaved === false) {
-							if (this.drawerSavePromise) {
-								await this.drawerSavePromise;
-							}
-
-							if (this.isSaved === true) {
-								break;
-							}
-
-							this.clearSaveTimer();
-							await this.persistChanges();
-						}
-					},
-					onInput(values) {
-						/**
-						 * Keep the drawerContent object stable.
-						 *
-						 * Kirby's native content.merge() also updates the
-						 * existing content object instead of replacing it.
-						 */
-						Object.assign(this.drawerContent, values);
-
-						this.isSaved = false;
-						this.scheduleSave();
-					},
-					async onSubmit() {
-						if (
-							this.isLocked ||
-							this.drawerPublishing ||
-							this.drawerDiscarding
-						) {
-							return;
-						}
-
-						try {
-							await this.flushChanges();
-
-							if (this.hasDiff === false) {
-								return;
-							}
-
-							this.drawerPublishing = true;
-
-							const values = this.cloneContent(this.drawerContent);
-
-							await this.requestChanges("publish", values);
-
-							this.drawerLatest = this.cloneContent(values);
-							this.drawerContent = this.cloneContent(values);
-							this.isSaved = true;
-
-							this.$events.emit("content.publish", {
-								api: this.api,
-								language: this.$panel.language.code,
-								values
-							});
-
-							this.$events.emit("model.update", {
-								path: this.api
-							});
-
-							this.$panel.notification.success();
-						} catch (error) {
-							if (this.showLockError(error) === false) {
-								this.$panel.notification.error(error);
-							}
-						} finally {
-							this.drawerPublishing = false;
-						}
-					},
-					async onDiscard() {
-						if (
-							this.isLocked ||
-							this.drawerSaving ||
-							this.drawerPublishing
-						) {
-							return;
-						}
-
-						this.clearSaveTimer();
-						this.drawerDiscarding = true;
-
-						try {
-							if (this.drawerSavePromise) {
-								await this.drawerSavePromise;
-							}
-
-							await this.requestChanges("discard");
-
-							this.isSaved = true;
-
-							this.$events.emit("content.discard", {
-								api: this.api,
-								language: this.$panel.language.code
-							});
-
-							await this.$panel.drawer.close();
-
-							this.$events.emit("model.update", {
-								path: this.api
-							});
-						} catch (error) {
-							if (this.showLockError(error) === false) {
-								this.$panel.error(error);
-							}
-						} finally {
-							this.drawerDiscarding = false;
-						}
-					},
-					async onCancel() {
-						try {
-							await this.flushChanges();
-							this.$emit("cancel");
-						} catch (error) {
-							if (this.showLockError(error) === false) {
-								this.$panel.error(error);
-							}
-						}
-					},
-					async onCrumb(id) {
-						try {
-							await this.flushChanges();
-							this.$emit("crumb", id);
-						} catch (error) {
-							if (this.showLockError(error) === false) {
-								this.$panel.error(error);
-							}
-						}
-					},
-					async selectTab(name) {
-						if (!name || name === this.tab?.name) {
-							return;
-						}
-
-						try {
-							await this.flushChanges();
-
-							const url = this.$panel.drawer.url();
-							url.searchParams.set("tab", name);
-
-							await this.$panel.drawer.open({
-								url,
-								replace: true
-							});
-						} catch (error) {
-							if (this.showLockError(error) === false) {
-								this.$panel.error(error);
-							}
-						}
-					},
-					onBeforeUnload(event) {
-						if (
-							this.drawerSaving === true ||
-							this.drawerPublishing === true ||
-							this.drawerDiscarding === true ||
-							this.isSaved === false
-						) {
-							event.preventDefault();
-							event.returnValue = "";
-						}
-
-						if (this.isLocked === false) {
-							this.unlock(this.api);
-						}
-					},
-					/**
-					 * Use Kirby's native beacon implementation for releasing
-					 * the content lock when the view is unloaded.
-					 */
-					unlock(api) {
-						this.$panel.content.unlockBeaconRequest({
-							api,
-							language: this.$panel.language.code
-						});
-					},
-					showLockError(error) {
-						if (
-							error?.key?.startsWith("error.content.lock") !== true ||
-							!error.details
-						) {
-							return false;
-						}
-
-						this.$panel.dialog.open({
-							component: "k-lock-alert-dialog",
-							props: {
-								lock: error.details
-							},
-							on: {
-								close: () => {
-									this.$panel.drawer.refresh().catch((refreshError) => {
-										this.$panel.error(refreshError);
-									});
-								}
-							}
-						});
-
-						return true;
-					},
-					onContentSave() {
-						// The inherited ModelView listener is tied to the active
-						// page's content manager; drawer saves are tracked locally.
-					},
-					onModelUpdate({ path } = {}) {
-						if (path === this.api) {
-							this.$panel.drawer.refresh().catch((error) => {
-								this.$panel.error(error);
-							});
-						}
-					},
-					onViewSave() {},
-					fieldsWithAdditionalData(fields) {
-						const result = {};
-
-						for (const name in fields ?? {}) {
-							result[name] = {
-								...fields[name],
-								endpoints: {
-									model: this.api,
-									field: `${this.api}/fields/${name}`
-								},
-								hasDiff: Object.hasOwn(this.drawerDiff, name)
-							};
-						}
-
-						return result;
-					},
-					toNext() {},
-					toPrev() {}
+					}
 				}
 			}
 		}

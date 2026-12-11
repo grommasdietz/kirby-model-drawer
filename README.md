@@ -1,73 +1,108 @@
-# Kirby Pagelist Drawer
+# Model Drawer
 
-A Kirby 6 plugin that extends the native `pagelist` field with an optional page editor drawer.
+Opens page and file views in a drawer. The drawer is the view itself, with its tabs, fields, buttons, lock and form controls, so editors stay where they came from.
+
+The plugin only provides the drawers. Fields, buttons and other plugins decide when to open them. In this project, [custom-open](../custom-open/README.md) adds the `open: drawer` option to list, picker and buttons fields.
+
+## Classification
+
+- Scope: `project-specific (custom)`
+- Mode: `opt-in`
 
 ## Requirements
 
-- Kirby 6.0+ (source compatibility checked against Kirby 6.0.2)
+- Kirby 6.0.1 or later, below 7. Checked against Kirby 6.0.2
 
-## Installation
+---
 
-Copy this directory to `site/plugins/pagelist-drawer` (or install it through Composer once a package is published).
+## Usage
 
-## Blueprint usage
-
-The default keeps Kirby's native page navigation:
+A drawer has the path of its view. Open it wherever Kirby accepts a drawer, such as the `drawer` option of a button:
 
 ```yaml
-clients:
-  type: pagelist
+buttons:
+  client:
+    type: buttons
+    buttons:
+      - text: "{{ page.client.toPage.title }}"
+        icon: users
+        drawer: "pages/{{ page.client.toPage.panel.id }}"
 ```
 
-Open pages in a drawer instead:
+The same works for [view buttons](https://getkirby.com/docs/reference/panel/view-buttons) in a blueprint's `buttons` and in Panel code:
 
-```yaml
-clients:
-  type: pagelist
-  open: drawer
+```js
+this.$panel.drawer.open("pages/office+clients+acme");
+this.$panel.drawer.open("pages/office+clients+acme/files/contract.pdf");
+this.$panel.drawer.open("site/files/logo.svg");
 ```
 
-Set the drawer width:
+| Drawer path                | View                   |
+| -------------------------- | ---------------------- |
+| `pages/{id}`               | Page                   |
+| `pages/{id}/files/{name}`  | File of a page         |
+| `site/files/{name}`        | File of the site       |
 
-```yaml
-clients:
-  type: pagelist
-  open: drawer
-  drawer:
-    size: large # tiny, small, default, large, huge
+Set the width with the `size` query parameter: `tiny`, `small`, `default`, `large` or `huge`. The default is `large`:
+
+```js
+this.$panel.drawer.open("pages/office+clients+acme", {
+  query: { size: "huge" }
+});
 ```
 
-The plugin retains Kirby's native pagelist data, item rendering, status actions, filtering, pagination, sorting and create dialog. Drawer opening is supported for the native `list`, `cardlets`, `cards` and `table` layouts. In list/card layouts, the page item itself opens the drawer while status buttons, selection controls, sorting and dropdown actions retain their native behaviour. In table layout, the title link opens the drawer; other links and actions remain native.
+The drawer shows the buttons of the page or file blueprint. Set `buttons` in the blueprint to hide ones that make no sense for it, such as `open` for pages without a template.
 
-When a page is created from a drawer-enabled pagelist, the plugin keeps Kirby's native create dialog and validation, suppresses the normal full-page redirect, and opens the new page in the same drawer after a successful create response. When the create blueprint has no visible fields and only one accepted template, the plugin keeps a confirmation dialog instead of allowing Kirby's automatic full-page redirect fast path.
+---
 
-## Table column values
+## Behavior
 
-For `layout: table`, a column's `value` option is a Kirby string template, not an array of button properties. For example:
+### Saving and closing
 
-```yaml
-columns:
-  email:
-    label: " "
-    type: button
-    value: "{{ page.email }}"
-    scheme: mailto
-    icon: email
-```
+- Changes are saved as unsaved changes while typing, as in the full view
+- The check button in the drawer header, Enter and Cmd+S save the changes and close the drawer
+- The Save button of the form controls saves and keeps the drawer open. Discard asks first, then keeps the drawer open
+- Escape and a click outside the drawer close it and keep the unsaved changes, as leaving the full view does
+- The expand button opens the full view. In [Kirby Blueprint Areas](https://github.com/grommasdietz/kirby-blueprint-areas) with `open: area` or `open: drawer`, a subpage of the area opens inside the area
 
-The plugin checks this before returning the pagelist data and reports the affected column by name if `value` is configured as an array or another non-string type. Button presentation options belong on the column itself; `value` remains the string template that resolves the row's content.
+### Files
+
+The file drawer shows Kirby's file preview above the fields, including the focus point of images. The `replace` button works as in the file view.
+
+### Languages and tabs
+
+Switching the language or a tab updates the open drawer in place. The language switch also reloads the view behind the drawer in the new language, without closing the drawer.
+
+### Dialogs in the drawer
+
+Dialogs such as the status or title dialog reload the view when they are submitted, which closes every drawer. The drawer opens again afterwards, unless the dialog navigated somewhere else.
+
+### Permissions
+
+A drawer finds its page or file the way the view does, so it needs the same permissions as the view. Its routes belong to Kirby's site area, so the user's role also needs `access.site`.
+
+---
 
 ## How it works
 
-- The PHP field class extends Kirby's native `PageListField`; it only adds the `open` and `drawer` options and a field-specific drawer route.
-- The Panel pagelist component extends the native `k-pagelist-field`; it changes item navigation but keeps Kirby's native list behaviour.
-- The drawer gets its page tabs, columns and field definitions from Kirby's `PageViewController`. This means blueprint inheritance, field options, `when` conditions and other server-side field resolution continue to come from Kirby.
-- The drawer uses Kirby's native `k-fieldset`, `k-view-buttons` and `k-form-controls`. Its content state is isolated per drawer and it calls Kirby's native `/changes/save`, `/changes/publish`, `/changes/discard` and `/changes/unlock` endpoints directly. This is necessary because Kirby's singleton `panel.content` manager is bound to the currently active full-page view and cannot edit a second model in a drawer.
-- Page creation uses Kirby's own `PageCreateDialogController` for sanitizing, validation, creation and status handling. The subclass only augments the successful response with the created page ID and originating field endpoint.
+### PHP
 
-## Notes
+- `ModelDrawer::routes()` adds the drawer routes to the site area. Their patterns are the ones of the page and file views
+- `ModelDrawer::from()` turns the props of a page or file view controller into a drawer. It keeps the view's tabs, fields, lock, versions and buttons and swaps the languages dropdown for a drawer version
 
-- This overrides Kirby's built-in `pagelist` field class registration. The plugin is deliberately small, but this is an integration point that should be regression-tested against each Kirby 6 minor release.
-- The Panel component extends the built-in `k-pagelist-field` and `k-page-view` components. It uses internal Panel component contracts, which can change between Kirby releases. The native page-view buttons are rendered using Kirby's `ViewButtons::render()` method; sibling navigation is intentionally omitted inside the drawer.
-- The drawer keeps the native page-view tabs, page buttons, form controls, lock information and preview action, but implements isolated draft state and save/discard orchestration so it does not navigate away from the parent view.
-- This is an initial implementation. PHP and JavaScript syntax are checked, and the integration was compared against Kirby 6.0.2 source; it has not yet been runtime-tested in a project Panel. Test your page blueprints and custom field types before using it in production.
+### Panel
+
+- `modelDrawer(view)` extends a native model view, e.g. `k-page-view`, into a drawer component. It keeps its own content state and talks to the `changes` endpoints of the model, as Kirby's `panel.content` only handles the model of the main view
+- `k-drawer-languages-dropdown` switches the language of the drawer and the view behind it
+- The plugin wraps `panel.view.load()` to open the drawer again after a dialog reloaded the view
+
+---
+
+## Limitations
+
+> [!IMPORTANT]
+> The plugin extends internal Panel components such as `k-page-view` and `k-file-view` and wraps `panel.view.load()`. Test it again after every Kirby update.
+
+- Previous and next navigation of the view is left out in the drawer
+- The drawer follows the language of the Panel. Untranslatable fields are read-only in secondary languages, as in the full view
+- User views have no drawer yet. `modelDrawer("k-user-view")` and routes for `users/(:any)` in the users area would add one
