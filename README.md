@@ -51,6 +51,14 @@ this.$panel.drawer.open("pages/office+clients+acme", {
 });
 ```
 
+The expand button in the drawer header opens the full view. Hide it with the `expand` query parameter:
+
+```js
+this.$panel.drawer.open("pages/office+clients+acme", {
+  query: { expand: false }
+});
+```
+
 The drawer shows the buttons of the page or file blueprint. Set `buttons` in the blueprint to hide ones that make no sense for it, such as `open` for pages without a template.
 
 ---
@@ -63,7 +71,7 @@ The drawer shows the buttons of the page or file blueprint. Set `buttons` in the
 - The check button in the drawer header, Enter and Cmd+S save the changes and close the drawer
 - The Save button of the form controls saves and keeps the drawer open. Discard asks first, then keeps the drawer open
 - Escape and a click outside the drawer close it and keep the unsaved changes, as leaving the full view does
-- The expand button opens the full view. In [Kirby Blueprint Areas](https://github.com/grommasdietz/kirby-blueprint-areas) with `open: area` or `open: drawer`, a subpage of the area opens inside the area
+- The expand button opens the full view, unless `expand` is `false`. In [Kirby Blueprint Areas](https://github.com/grommasdietz/kirby-blueprint-areas) with `open: area` or `open: drawer`, a subpage of the area opens inside the area
 
 ### Files
 

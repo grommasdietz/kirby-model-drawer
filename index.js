@@ -76,6 +76,10 @@
 				type: Boolean,
 				default: true
 			},
+			expand: {
+				type: Boolean,
+				default: true
+			},
 			icon: String,
 			modelTabs: {
 				type: Array,
@@ -257,6 +261,7 @@
 						</template>
 					</k-view-buttons>
 					<k-button
+						v-if="expand"
 						:title="$t('grommasdietz.model-drawer.expand')"
 						class="k-drawer-option"
 						icon="expand"
@@ -464,7 +469,8 @@
 						return;
 					}
 
-					this.$panel.notification.success();
+					// drawers show the message only, without the icon
+					this.$panel.notification.success(this.$t("saved"));
 					this.$events.emit("model.update", { path: this.api });
 				} catch (error) {
 					this.onError(error);
@@ -491,7 +497,7 @@
 					await this.$panel.drawer.close();
 
 					if (published === true) {
-						this.$panel.notification.success();
+						this.$panel.notification.success(this.$t("saved"));
 						this.$events.emit("model.update", { path: this.api });
 					}
 				} catch (error) {

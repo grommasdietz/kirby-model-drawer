@@ -10,6 +10,7 @@ use Kirby\Panel\Controller\View\SiteFileViewController;
 use Kirby\Panel\Ui\Button\ViewButtons;
 use Kirby\Panel\Ui\Drawer;
 use Kirby\Toolkit\A;
+use Kirby\Toolkit\Str;
 
 /**
  * Opens a native page or file view in a drawer.
@@ -72,13 +73,16 @@ final class ModelDrawer
 
     /**
      * @param string|null $size Drawer width, the `size` query parameter by default
+     * @param bool|null $expand Whether a button opens the full view, the `expand` query parameter by default
      */
     public static function from(
         PageViewController|FileViewController $controller,
-        string|null $size = null
+        string|null $size = null,
+        bool|null $expand = null
     ): Drawer {
-        $model = $controller->model();
-        $props = $controller->props();
+        $request = App::instance()->request();
+        $model   = $controller->model();
+        $props   = $controller->props();
 
         // the drawer manager keeps its own `tabs` state,
         // so the view tabs travel under their own name
@@ -101,11 +105,11 @@ final class ModelDrawer
         return new Drawer(...[
             ...$props,
             'component' => 'k-' . $model::CLASS_ALIAS . '-drawer',
-            'class'     => 'k-model-drawer',
             'buttons'   => self::buttons($controller->buttons()),
+            'expand'    => $expand ?? Str::toType($request->get('expand', true), 'bool'),
             'icon'      => $model->panel()->image()['icon'] ?? null,
             'modelTabs' => $tabs,
-            'size'      => self::size($size ?? App::instance()->request()->get('size')),
+            'size'      => self::size($size ?? $request->get('size')),
             'title'     => $controller->title(),
         ]);
     }
