@@ -17,8 +17,8 @@ use Kirby\Toolkit\Str;
  *
  * The drawer receives the props of the full view, resolved by Kirby's
  * own view controller, so blueprints, tabs, field props, permissions,
- * locks and content versions stay native. Only the parts that belong
- * to the full view (breadcrumb, sibling navigation) are left out.
+ * locks and content versions stay native. Only the sibling navigation
+ * is left out, and the breadcrumb only keeps the parents.
  *
  * Kirby's controller factories find the model as the view does, so the
  * drawer needs the same `access` permission of the model as its view,
@@ -88,6 +88,9 @@ final class ModelDrawer
         // so the view tabs travel under their own name
         $tabs = $props['tabs'] ?? [];
 
+        // and its own `breadcrumb`, which already has the model itself
+        $parents = array_slice($props['breadcrumb'] ?? [], 0, -1);
+
         unset(
             $props['breadcrumb'],
             $props['buttons'],
@@ -104,13 +107,14 @@ final class ModelDrawer
 
         return new Drawer(...[
             ...$props,
-            'component' => 'k-' . $model::CLASS_ALIAS . '-drawer',
-            'buttons'   => self::buttons($controller->buttons()),
-            'expand'    => $expand ?? Str::toType($request->get('expand', true), 'bool'),
-            'icon'      => $model->panel()->image()['icon'] ?? null,
-            'modelTabs' => $tabs,
-            'size'      => self::size($size ?? $request->get('size')),
-            'title'     => $controller->title(),
+            'component'    => 'k-' . $model::CLASS_ALIAS . '-drawer',
+            'buttons'      => self::buttons($controller->buttons()),
+            'expand'       => $expand ?? Str::toType($request->get('expand', true), 'bool'),
+            'icon'         => $model->panel()->image()['icon'] ?? null,
+            'modelParents' => $parents,
+            'modelTabs'    => $tabs,
+            'size'         => self::size($size ?? $request->get('size')),
+            'title'        => $controller->title(),
         ]);
     }
 

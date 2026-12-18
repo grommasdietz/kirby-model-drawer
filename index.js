@@ -5,16 +5,18 @@
  * - `k-page-drawer` and `k-file-drawer` are the drawers of the
  *   routes `pages/(:any)`, `(pages/[^/]+)/files/(:any)` and
  *   `(site)/files/(:any)`, e.g. `$panel.drawer.open("pages/notes")`
+ * - the breadcrumb shows the path of the model, not the drawers behind it
  * - `k-drawer-languages-dropdown` switches the language in place
- * - after a dialog reloads the view, the drawer opens again
+ * - when a dialog reloads the view, the drawer stays open
+ * - closing the preview leads back to the view and the drawers it was
+ *   opened from, and the tab goes along both ways
  */
 (() => {
 	/**
-	 * Dialog events after which the view reloads, but the model keeps its
-	 * id. The drawer is opened again once the view has been reloaded.
-	 * Other dialogs (delete, change slug, duplicate) move the model away.
+	 * Events of dialogs that reload the view, but keep the id of the
+	 * model. Other dialogs (delete, change slug, duplicate) move it away.
 	 */
-	const RESTORABLE = [
+	const RELOADING = [
 		"page.changeStatus",
 		"page.changeTemplate",
 		"page.changeTitle",
@@ -22,34 +24,180 @@
 	];
 
 	/**
-	 * The drawer to open again after the next view reload
-	 * @type {{ url: string, view: string|null, until: number }|null}
+	 * The page and the path of its preview, in any mode
 	 */
-	let restore = null;
+	const PREVIEW = /^(pages\/[^/]+)\/preview\//;
+
+	/**
+	 * Where the preview was opened from. The session
+	 * keeps it when the preview is loaded again.
+	 */
+	const ORIGIN = "grommasdietz$model-drawer$origin";
+
+	/**
+	 * The drawer that stays open during the next reload of the view
+	 */
+	let kept = null;
+
+	/**
+	 * The way back from a preview while it is loading,
+	 * as a second click must not start it again
+	 */
+	let returning = null;
+
+	/**
+	 * All drawers that are shown at the moment
+	 */
+	const shown = new Set();
 
 	const clone = (value) => JSON.parse(JSON.stringify(value ?? {}));
 	const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 	/**
-	 * Opens the drawer again that a dialog closed by reloading the view
+	 * Path of a view without the URL of the Panel
 	 */
-	const restoreDrawer = (panel) => {
-		if (restore === null) {
-			return;
+	const viewPath = (panel, url) => {
+		const base = new URL(`${panel.urls.panel}/`, document.baseURI).pathname;
+		const { pathname } = new URL(panel.url(url), document.baseURI);
+
+		return pathname.startsWith(base)
+			? pathname.slice(base.length).replace(/\/+$/, "")
+			: null;
+	};
+
+	/**
+	 * The page of a view of a page, `pages/notes` also for the view of
+	 * an area such as `office/pages/notes`
+	 */
+	const PAGE_VIEW = /(?:^|\/)(pages\/[^/]+)$/;
+
+	/**
+	 * An address with the tab of the view that is shown, as Kirby reads it
+	 * in its preview. Kirby opens and closes its preview without the tab, so
+	 * the form would start at the first one. Without a tab, the address
+	 * shows the first one as well.
+	 */
+	const withTab = (panel, url) => {
+		const target = new URL(panel.url(url), document.baseURI);
+		const tab = new URLSearchParams(window.location.search).get("tab");
+
+		if (tab) {
+			target.searchParams.set("tab", tab);
+		} else {
+			target.searchParams.delete("tab");
 		}
 
-		const { url, view, until } = restore;
-		restore = null;
+		return target.toString();
+	};
 
-		if (
-			Date.now() > until ||
-			view !== panel.view.path ||
-			panel.drawer.isOpen === true
-		) {
-			return;
+	/**
+	 * Carries the tab into the preview of the view, and back to the view
+	 * of the page when it is closed
+	 */
+	const previewTab = (panel, url) => {
+		const path = viewPath(panel, url) ?? "";
+		const from = PREVIEW.exec(panel.view.path ?? "")?.[1];
+		const to = PREVIEW.exec(path)?.[1];
+		const isOpening = to !== undefined && from === undefined;
+		const isClosing = from !== undefined && PAGE_VIEW.exec(path)?.[1] === from;
+
+		return isOpening || isClosing ? withTab(panel, url) : url;
+	};
+
+	/**
+	 * Remembers the view and its drawers when a preview is opened, and
+	 * returns them when it is closed. Kirby would always go to the view of
+	 * the page, the view of an area may lead back as well. Moving on to the
+	 * preview of another page forgets them.
+	 *
+	 * @returns {{ url: string, drawers: object[] }|null}
+	 */
+	const previewOrigin = (panel, url) => {
+		const path = viewPath(panel, url);
+		const from = PREVIEW.exec(panel.view.path ?? "")?.[1];
+		const to = PREVIEW.exec(path ?? "")?.[1];
+
+		if (to !== undefined && from === undefined) {
+			const drawers = panel.drawer.isOpen ? panel.drawer.history.milestones : [];
+
+			sessionStorage.setItem(
+				ORIGIN,
+				JSON.stringify({
+					page: to,
+					url: panel.view.url().toString(),
+					drawers: drawers.map(({ path, query }) => ({ path, query }))
+				})
+			);
+
+			return null;
 		}
 
-		panel.drawer.open(new URL(url));
+		if (from === undefined || from === to) {
+			return null;
+		}
+
+		const origin = JSON.parse(sessionStorage.getItem(ORIGIN));
+
+		// the back button opens the view of the page, or the view of the
+		// area that Blueprint Areas puts in its place, for the page of an
+		// area its start
+		const isBack =
+			PAGE_VIEW.exec(path ?? "")?.[1] === from ||
+			(origin !== null && path === viewPath(panel, origin.url));
+
+		if (origin === null || isBack === false) {
+			sessionStorage.removeItem(ORIGIN);
+			return null;
+		}
+
+		// the page can have a new address since
+		const follow = (url) => url.replace(origin.page, from);
+
+		return {
+			// the tab that the preview shows at the end
+			url: withTab(panel, follow(origin.url)),
+			drawers: origin.drawers.map((drawer) => ({
+				...drawer,
+				path: follow(drawer.path)
+			}))
+		};
+	};
+
+	/**
+	 * Shows a view together with its drawers. Everything is loaded
+	 * first, so that the view never appears without them.
+	 */
+	const restore = async (panel, { url, drawers }) => {
+		panel.isLoading = true;
+
+		try {
+			// leaving a view drops what was typed right before
+			if (panel.content.hasDiff() === true && panel.content.isLocked() === false) {
+				await panel.content.update();
+			}
+
+			const [view, ...states] = await Promise.all([
+				panel.get(url),
+				...drawers.map(({ path, query }) =>
+					panel.get(path, { query }).catch((error) => panel.error(error))
+				)
+			]);
+
+			sessionStorage.removeItem(ORIGIN);
+			panel.set(view);
+
+			for (const state of states) {
+				if (state?.drawer) {
+					await panel.drawer.open(state.drawer);
+				}
+			}
+		} catch (error) {
+			panel.error(error);
+		} finally {
+			panel.isLoading = false;
+		}
+
+		return panel.view.state();
 	};
 
 	/**
@@ -81,6 +229,11 @@
 				default: true
 			},
 			icon: String,
+			// the breadcrumb of the view, without the model itself
+			modelParents: {
+				type: Array,
+				default: () => []
+			},
 			modelTabs: {
 				type: Array,
 				default: () => []
@@ -120,6 +273,13 @@
 		},
 		computed: {
 			/**
+			 * Kirby refuses to release the lock of a model that the
+			 * user cannot change, so the request would only fail
+			 */
+			canUpdate() {
+				return this.permissions?.update !== false;
+			},
+			/**
 			 * The columns of the current tab with the endpoints of
 			 * each field, as resolved by the native `k-model-form`
 			 */
@@ -148,6 +308,25 @@
 			},
 			content() {
 				return this.values;
+			},
+			/**
+			 * Kirby lists the open drawers here. This breadcrumb belongs to
+			 * the model alone: the parents above it, up to one without a view.
+			 * One that is open behind this drawer leads back to its drawer.
+			 */
+			crumbs() {
+				const top = this.modelParents.findLastIndex(({ link }) => !link);
+
+				return [
+					...this.modelParents.slice(top + 1).map(
+						({ label, link }) =>
+							this.breadcrumb.find(({ props }) => props.link === link) ?? {
+								id: link,
+								props: { title: label }
+							}
+					),
+					...this.breadcrumb.slice(-1)
+				];
 			},
 			diff() {
 				const diff = {};
@@ -185,15 +364,25 @@
 					};
 				});
 			},
+			/**
+			 * Whether the model has unsaved changes in any language. The
+			 * languages button knows about the other ones.
+			 */
+			hasChanges() {
+				return (
+					this.hasDiff ||
+					this.buttons.some((button) => button?.props?.hasDiff === true)
+				);
+			},
 			hasDiff() {
 				return Object.keys(this.diff).length > 0;
 			},
+			/**
+			 * Disables the save buttons, like `$panel.content.isProcessing`.
+			 * The save requests while typing do not count, as in the view.
+			 */
 			isSaving() {
-				return (
-					this.saveRequest !== null ||
-					this.isPublishing === true ||
-					this.isDiscarding === true
-				);
+				return this.isPublishing === true || this.isDiscarding === true;
 			},
 			modified() {
 				return this.lastModified;
@@ -206,6 +395,13 @@
 				this.values = clone(versions?.changes);
 				this.isSaved = true;
 			},
+			/**
+			 * The save buttons appear or disappear. Lists and pickers
+			 * mark the model at the same moment, before it is saved.
+			 */
+			hasChanges(hasChanges) {
+				this.$events.emit("model.changes", { path: this.api, hasChanges });
+			},
 			lock: {
 				deep: true,
 				handler(lock) {
@@ -214,9 +410,15 @@
 			}
 		},
 		mounted() {
-			this.$events.on("success", this.onDialogSuccess);
+			shown.add(this);
+
+			for (const event of RELOADING) {
+				this.$events.on(event, this.onReload);
+			}
 		},
 		beforeUnmount() {
+			shown.delete(this);
+
 			// the Panel closes drawers without asking them (Escape,
 			// overlay), so pending input is written while closing
 			if (this.isLocked === false && this.isSaved === false) {
@@ -227,11 +429,13 @@
 			this.clearSaveTimer();
 		},
 		unmounted() {
-			this.$events.off("success", this.onDialogSuccess);
+			for (const event of RELOADING) {
+				this.$events.off(event, this.onReload);
+			}
 		},
 		template: `
 			<k-drawer
-				:breadcrumb="breadcrumb"
+				:breadcrumb="crumbs"
 				:class="['k-model-drawer', $attrs.class]"
 				:current="current"
 				:icon="icon"
@@ -241,7 +445,7 @@
 				:tabs="drawerTabs"
 				:title="title"
 				:visible="visible"
-				@crumb="$emit('crumb', $event)"
+				@crumb="onCrumb"
 				@submit="onSubmit"
 				@tab="onTab"
 			>
@@ -312,7 +516,7 @@
 				try {
 					await this.flush();
 
-					if (this.isLocked === false) {
+					if (this.isLocked === false && this.canUpdate === true) {
 						await this.request("unlock").catch(() => {});
 					}
 
@@ -368,25 +572,16 @@
 			onContentSave() {
 				// the native listener belongs to `$panel.content`
 			},
-			onDialogSuccess(response = {}) {
-				const events = [response.event ?? []].flat();
-
-				if (
-					this.current === false ||
-					this.$panel.drawer.isOpen === false ||
-					response.redirect ||
-					response.route ||
-					response.reload === false ||
-					events.some((event) => RESTORABLE.includes(event)) === false
-				) {
-					return;
+			/**
+			 * The Panel goes back to an open drawer,
+			 * any other parent opens in place of this one
+			 */
+			onCrumb(id) {
+				if (this.breadcrumb.some((drawer) => drawer.id === id)) {
+					return this.$emit("crumb", id);
 				}
 
-				restore = {
-					url: this.$panel.drawer.url().toString(),
-					view: this.$panel.view.path,
-					until: Date.now() + 10000
-				};
+				return this.replace(id);
 			},
 			async onDiscard() {
 				if (this.isLocked === true || this.isPublishing === true) {
@@ -403,6 +598,7 @@
 
 					await this.request("discard");
 
+					this.values = clone(this.latest);
 					this.isSaved = true;
 					this.$events.emit("content.discard", {
 						api: this.api,
@@ -506,6 +702,15 @@
 					this.isSubmitting = false;
 				}
 			},
+			/**
+			 * The Panel sends the event of a dialog right before it
+			 * reloads the view, see `panel.act()`
+			 */
+			onReload({ redirect, reload } = {}) {
+				if (this.current === true && reload && !redirect) {
+					kept = this;
+				}
+			},
 			async onTab(name) {
 				if (!name || name === this.tab?.name) {
 					return;
@@ -530,21 +735,25 @@
 				// the save shortcut submits the drawer form instead
 			},
 			async publish() {
-				await this.flush();
-
-				if (this.hasDiff === false) {
-					return false;
-				}
-
 				this.isPublishing = true;
 
 				try {
+					await this.flush();
+
+					if (this.hasDiff === false) {
+						return false;
+					}
+
 					const values = clone(this.values);
+					const versions = this.versions;
 
 					await this.request("publish", values);
 
-					this.latest = clone(values);
-					this.isSaved = true;
+					// the request can already have brought new props
+					if (this.versions === versions) {
+						this.latest = clone(values);
+						this.isSaved = same(values, this.values);
+					}
 
 					this.$events.emit("content.publish", {
 						api: this.api,
@@ -583,6 +792,24 @@
 					drawer.history.replace(index, drawer.state());
 				}
 			},
+			/**
+			 * Opens another page or file in place of this drawer
+			 *
+			 * @param {string} link Its view without the Panel, e.g. `/pages/notes`
+			 * @param {object} query Options of the drawer, by default the ones of this drawer
+			 */
+			async replace(link, query = { expand: this.expand, size: this.size }) {
+				try {
+					await this.flush();
+
+					// with a path, the Panel would add a drawer and not replace this one
+					const { drawer } = await this.$panel.get(`drawers${link}`, { query });
+
+					await this.$panel.drawer.open({ ...drawer, replace: true });
+				} catch (error) {
+					this.onError(error);
+				}
+			},
 			request(action, values = {}) {
 				const language = this.$panel.language.code;
 
@@ -590,6 +817,28 @@
 					headers: language ? { "x-language": language } : {},
 					silent: action === "save" || action === "unlock"
 				});
+			},
+			/**
+			 * Leads back to a page or file that is already open behind this
+			 * drawer, in another one or in the view. Opened a second time,
+			 * the one behind would go on with its old values.
+			 *
+			 * @param {string} link Its view without the Panel, e.g. `/pages/notes`
+			 * @returns {boolean} Whether it was open
+			 */
+			returnTo(link) {
+				const { drawer, view } = this.$panel;
+				const behind = this.breadcrumb.find(({ props }) => props.link === link);
+
+				if (behind) {
+					drawer.goTo(behind.id);
+				} else if (view.props.api === link) {
+					drawer.close(true);
+				} else {
+					return false;
+				}
+
+				return true;
 			},
 			async save() {
 				if (this.saveRequest !== null) {
@@ -640,6 +889,10 @@
 			 * not cancel pending saves of the view behind the drawer.
 			 */
 			unlock(api) {
+				if (this.canUpdate === false) {
+					return;
+				}
+
 				const language = this.$panel.language.code;
 
 				const send = () => {
@@ -667,7 +920,8 @@
 
 	window.panel.plugin("grommasdietz/model-drawer", {
 		created(app) {
-			const view = app?.$panel?.view;
+			const panel = app?.$panel;
+			const view = panel?.view;
 
 			if (!view || view.__gdModelDrawer || typeof view.load !== "function") {
 				return;
@@ -676,9 +930,39 @@
 			// `open()`, `reload()` and `$go()` load views through `load()`
 			const load = view.load;
 			view.__gdModelDrawer = true;
-			view.load = async function (...args) {
-				const state = await load.apply(this, args);
-				restoreDrawer(app.$panel);
+			view.load = async function (url, options = {}) {
+				const drawer = kept;
+				kept = null;
+
+				if (drawer === null) {
+					const origin = previewOrigin(panel, url);
+
+					// a preview shows what was typed right before
+					await Promise.all([...shown].map((drawer) => drawer.flush().catch(() => {})));
+
+					if (origin === null) {
+						return load.call(this, previewTab(panel, url), options);
+					}
+
+					returning ??= restore(panel, origin).finally(() => {
+						returning = null;
+					});
+
+					return returning;
+				}
+
+				// without the drawer state, the Panel keeps the drawer open
+				const [state] = await Promise.all([
+					load.call(this, url, {
+						...options,
+						headers: { ...options.headers, "x-panel-only": "language,view" }
+					}),
+					drawer
+						.flush()
+						.then(() => drawer.refreshDrawer())
+						.catch((error) => drawer.onError(error))
+				]);
+
 				return state;
 			};
 		},
