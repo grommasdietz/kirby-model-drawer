@@ -104,7 +104,7 @@ Closing the preview of a page leads back to where it was opened: the same view w
 
 A preview that was opened by its address still leads to the view of the page.
 
-The tab goes along both ways: the form of the preview starts at the tab of the view, and closing the preview shows the tab it ended at. Kirby leaves the tab out and starts at the first one. A view inside an area of [Blueprint Areas](https://github.com/grommasdietz/kirby-blueprint-areas) is a way back as well. Since its version with the preview fix, the area also takes back a preview in which another page of the area was chosen.
+The tab goes along both ways: the form of the preview starts at the tab of the view, and closing the preview shows the tab it ended at. Kirby leaves the tab out and starts at the first one. A view inside an area of [Blueprint Areas](https://github.com/grommasdietz/kirby-blueprint-areas) is a way back as well. Since its version 4.2.2, the area also takes back a preview in which another page of the area was chosen.
 
 ### Files
 
