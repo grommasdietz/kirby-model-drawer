@@ -1,19 +1,16 @@
 # Agent guide
 
-Office plugin of Grommas Dietz, in a repository of its own since 2026-12-20. It keeps the shared workflow below and adds its own rules above it.
+Repository guide for the Kirby Model Drawer plugin (`grommasdietz/model-drawer`).
 
-## Plugin rules
+## Model Drawer rules
 
-- Plugin entry: `index.php` registers `App::plugin('grommasdietz/model-drawer', ...)`. PHP classes live in `lib/` under `GrommasDietz\ModelDrawer\`. Panel source in `src/` builds with kirbyup into `index.js`.
-- Keep the handle `grommasdietz/model-drawer`, its options `grommasdietz.model-drawer.*` and the names of blueprints, fields and stored values stable. Sites already configure and store them.
-- Plugins that only add to this one are in `suggest`. The plugin works without them.
-- **One distribution policy.** Dependency-free plugins may use GitHub tag archives. Plugins with unbundled runtime dependencies are Composer-only. Do not upload redundant source or vendor-inclusive ZIP assets.
-- **Synchronized versions.** The Git tag, `composer.json` and the private tooling-only `package.json` contain the same version. Semantic Release updates them together. Releases stay off in `ci.yml` until the plugin is published. Use `pnpm run build:check` to detect stale Panel assets.
-- Playground: `playground/` is a disposable Kirby site for the browser tests and for trying the plugin. Keep fixtures under `playground/site/**` minimal.
-- Root PHP tests stay self-contained through root Composer dev dependencies. Use the playground install only for application and browser tests.
-- Add new plugin folders and fixtures to `psalm.xml.dist` when they contain PHP that Psalm should inspect.
-- Commitlint enforces the commit format. The editor does not prefill commit messages.
-- Before sharing or releasing an archive, run `pnpm run docs:verify` and `pnpm run test:archive`. State any intentionally skipped suite in the PR description.
+- **Keep it ready-to-install.** Composer and GitHub tag-archive installs must work without running `composer` or `npm`.
+- Plugin entry: `index.php` registers `App::plugin('grommasdietz/model-drawer', ...)`. PHP code lives under `lib` (namespace `GrommasDietz\\ModelDrawer\\`).
+- Panel source lives under `src` and builds with `kirbyup` into `index.js`.
+- Keep the handle `grommasdietz/model-drawer`, its options and translations `grommasdietz.model-drawer.*` and the names of blueprints, fields and stored values stable. Sites configure and store them.
+- `playground` is the self-contained Kirby site for integration and browser tests.
+- Focused commands: `pnpm lint`, `pnpm run test:browser`, `composer test` and `composer psalm`.
+- Release process: [docs/maintenance/workflow.md](docs/maintenance/workflow.md). Contributor workflow: [CONTRIBUTING.md](CONTRIBUTING.md). Security policy: [SECURITY.md](SECURITY.md).
 
 <!-- shared:kirby-plugin-workflow — identical in every Grommas Dietz Kirby plugin repository. Change it in kirby-plugin first, then copy it unchanged. -->
 

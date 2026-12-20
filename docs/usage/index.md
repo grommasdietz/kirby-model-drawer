@@ -1,7 +1,129 @@
 # Usage
 
-The [README](../../README.md) describes how to install and use Kirby Model Drawer: its requirements, options and blueprints.
+Opens page and file views in a drawer. The drawer is the view itself, with its tabs, fields, buttons, lock and form controls, so editors stay where they came from.
+
+The plugin only provides the drawers. Fields, buttons and other plugins decide when to open them. [Kirby Blueprint Open](https://github.com/grommasdietz/kirby-blueprint-open) adds the `open: drawer` option to list, picker and buttons fields.
 
 ---
 
-Next: Continue with [Contributions](../contributions/index.md)
+## Opening a drawer
+
+A drawer has the path of its view. Open it wherever Kirby accepts a drawer, such as the `drawer` option of a button:
+
+```yaml
+buttons:
+  author:
+    type: buttons
+    buttons:
+      - text: "{{ page.author.toPage.title }}"
+        icon: users
+        drawer: "pages/{{ page.author.toPage.panel.id }}"
+```
+
+The same works for [view buttons](https://getkirby.com/docs/reference/panel/view-buttons) in a blueprint's `buttons` and in Panel code:
+
+```js
+this.$panel.drawer.open("pages/authors+ada");
+this.$panel.drawer.open("pages/authors+ada/files/portrait.jpg");
+this.$panel.drawer.open("site/files/logo.svg");
+```
+
+| Drawer path               | View             |
+| ------------------------- | ---------------- |
+| `pages/{id}`              | Page             |
+| `pages/{id}/files/{name}` | File of a page   |
+| `site/files/{name}`       | File of the site |
+
+Set the width with the `size` query parameter: `tiny`, `small`, `default`, `large` or `huge`. The default is `large`:
+
+```js
+this.$panel.drawer.open("pages/authors+ada", {
+  query: { size: "huge" }
+});
+```
+
+The expand button in the drawer header opens the full view. Hide it with the `expand` query parameter:
+
+```js
+this.$panel.drawer.open("pages/authors+ada", {
+  query: { expand: false }
+});
+```
+
+### In fields and buttons
+
+Components inside a drawer can inject it as `modelDrawer`. It is `null` outside of a drawer:
+
+```js
+inject: {
+  modelDrawer: { default: null }
+}
+```
+
+| Method                 | Effect                                                                                                                                                                                  |
+| ---------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `replace(link, query)` | Opens another page or file in place of the drawer. `link` is the path of its view, such as `/pages/authors+ada`. `query` takes `size` and `expand`, by default as in the current drawer |
+| `returnTo(link)`       | Leads back to the page or file if it is open in a drawer or the view behind, and returns whether it was                                                                                 |
+
+### Buttons of the drawer
+
+The drawer shows the buttons of the page or file blueprint. Set `buttons` in the blueprint to hide ones that make no sense for it, such as `open` for pages without a template.
+
+---
+
+## Behavior
+
+### Saving and closing
+
+- Changes are saved as unsaved changes while typing, as in the full view
+- The check button in the drawer header, Enter and Cmd+S save the changes and close the drawer
+- The Save button of the form controls saves and keeps the drawer open. Discard asks first, then keeps the drawer open
+- Escape and a click outside the drawer close it and keep the unsaved changes, as leaving the full view does
+- Lists, pickers and tables behind the drawer can mark a page with unsaved changes at the moment the buttons to save and discard appear or disappear
+- The expand button opens the full view, unless `expand` is `false`. In [Kirby Blueprint Areas](https://github.com/grommasdietz/kirby-blueprint-areas) with `open: area` or `open: drawer`, a subpage of the area opens inside the area
+
+### Breadcrumb
+
+The header shows where the page or file belongs, not what it was opened from: “Books / Novels” for a book inside a category, also if it was opened from an author. Closing the drawer leads back to the offer.
+
+- A parent opens in place of the drawer. If it is open in a drawer behind, the crumb leads back to that one
+- The path starts below the last parent without a view, such as a page with `access: false`
+
+### Preview
+
+Closing the preview of a page leads back to where it was opened: the same view with the same drawers, both at the same moment. Without this, Kirby always opens the view of the page. The way back also works after the browser has loaded the preview again or the page has a new slug. Changes that were typed right before are saved first, in both directions.
+
+A preview that was opened by its address still leads to the view of the page.
+
+The tab goes along both ways: the form of the preview starts at the tab of the view, and closing the preview shows the tab it ended at. Kirby leaves the tab out and starts at the first one. A view inside an area of [Blueprint Areas](https://github.com/grommasdietz/kirby-blueprint-areas) is a way back as well. Since its version 4.2.2, the area also takes back a preview in which another page of the area was chosen.
+
+### Files
+
+The file drawer shows Kirby's file preview above the fields, including the focus point of images. The `replace` button works as in the file view.
+
+### Languages and tabs
+
+Switching the language or a tab updates the open drawer in place. The language switch also reloads the view behind the drawer in the new language, without closing the drawer.
+
+### Dialogs in the drawer
+
+Dialogs such as the status or title dialog reload the view when they are submitted, which would close every drawer. The drawer stays open instead and updates in place, also inside another drawer. It only closes when the dialog navigates somewhere else.
+
+### Permissions
+
+A drawer finds its page or file the way the view does, so it needs the same permissions as the view. Its routes belong to Kirby's site area, so the user's role also needs `access.site`.
+
+---
+
+## Limitations
+
+> [!IMPORTANT]
+> The plugin extends internal Panel components such as `k-page-view` and `k-file-view` and wraps `panel.view.load()`. Test it again after every Kirby update.
+
+- Previous and next navigation of the view is left out in the drawer
+- The drawer follows the language of the Panel. Untranslatable fields are read-only in secondary languages, as in the full view
+- User views have no drawer yet. `modelDrawer("k-user-view")` and routes for `users/(:any)` in the users area would add one
+
+---
+
+Next: Read the [architecture](./architecture.md)
