@@ -1,17 +1,26 @@
-# Model Drawer
+# Kirby Model Drawer
 
 Opens page and file views in a drawer. The drawer is the view itself, with its tabs, fields, buttons, lock and form controls, so editors stay where they came from.
 
-The plugin only provides the drawers. Fields, buttons and other plugins decide when to open them. In this project, [custom-open](../custom-open/README.md) adds the `open: drawer` option to list, picker and buttons fields.
-
-## Classification
-
-- Scope: `project-specific (custom)`
-- Mode: `opt-in`
+The plugin only provides the drawers. Fields, buttons and other plugins decide when to open them. In this project, [kirby-open](https://github.com/grommasdietz/kirby-open#readme) adds the `open: drawer` option to list, picker and buttons fields.
 
 ## Requirements
 
 - Kirby 6.0.1 or later, below 7. Checked against Kirby 6.0.2
+- PHP 8.3 or later
+
+## Installation
+
+The repository is private for now. Add it to the `composer.json` of the site and require the plugin:
+
+```bash
+composer config repositories.kirby-model-drawer vcs https://github.com/grommasdietz/kirby-model-drawer
+composer require grommasdietz/kirby-model-drawer:dev-main
+```
+
+Composer suggests these plugins, which work together with this one:
+
+- [kirby-open](https://github.com/grommasdietz/kirby-open#readme): Adds `open: drawer` to lists, pickers and buttons
 
 ---
 
@@ -37,11 +46,11 @@ this.$panel.drawer.open("pages/office+clients+acme/files/contract.pdf");
 this.$panel.drawer.open("site/files/logo.svg");
 ```
 
-| Drawer path                | View                   |
-| -------------------------- | ---------------------- |
-| `pages/{id}`               | Page                   |
-| `pages/{id}/files/{name}`  | File of a page         |
-| `site/files/{name}`        | File of the site       |
+| Drawer path               | View             |
+| ------------------------- | ---------------- |
+| `pages/{id}`              | Page             |
+| `pages/{id}/files/{name}` | File of a page   |
+| `site/files/{name}`       | File of the site |
 
 Set the width with the `size` query parameter: `tiny`, `small`, `default`, `large` or `huge`. The default is `large`:
 
@@ -69,10 +78,10 @@ inject: {
 }
 ```
 
-| Method                 | Effect                                                                                                                     |
-| ---------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| Method                 | Effect                                                                                                                                                                                          |
+| ---------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `replace(link, query)` | Opens another page or file in place of the drawer. `link` is the path of its view, such as `/pages/office+clients+acme`. `query` takes `size` and `expand`, by default as in the current drawer |
-| `returnTo(link)`       | Leads back to the page or file if it is open in a drawer or the view behind, and returns whether it was |
+| `returnTo(link)`       | Leads back to the page or file if it is open in a drawer or the view behind, and returns whether it was                                                                                         |
 
 ### Buttons of the drawer
 
