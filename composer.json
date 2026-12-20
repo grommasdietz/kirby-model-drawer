@@ -3,7 +3,7 @@
     "description": "Opens page and file views in a drawer",
     "version": "1.0.0",
     "type": "kirby-plugin",
-    "license": "proprietary",
+    "license": "MIT",
     "authors": [
         {
             "name": "Grommas Dietz",
@@ -39,7 +39,7 @@
         "getkirby/cms": "^6.0.1"
     },
     "suggest": {
-        "grommasdietz/kirby-open": "Adds open: drawer to lists, pickers and buttons"
+        "grommasdietz/kirby-blueprint-open": "Adds open: drawer to lists, pickers and buttons"
     },
     "config": {
         "optimize-autoloader": true,
