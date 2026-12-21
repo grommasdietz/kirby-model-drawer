@@ -3,6 +3,12 @@
 > [!NOTE]
 > This file is maintained automatically by semantic-release.
 
+## [1.1.0](https://github.com/grommasdietz/kirby-model-drawer/compare/v1.0.0...v1.1.0) (2026-12-21)
+
+### Features
+
+* install kirby-option-open with the drawer ([4c0552b](https://github.com/grommasdietz/kirby-model-drawer/commit/4c0552b53fe2b6ab1109a5c4e870456edfc350c9))
+
 ## 1.0.0 (2026-12-20)
 
 ### ⚠ BREAKING CHANGES
