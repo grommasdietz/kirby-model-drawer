@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "4135c923808bc1b13526d39cb60bc086",
+    "content-hash": "6ddade4a5ea305e1c716c1be1ff645de",
     "packages": [
         {
             "name": "getkirby/composer-installer",
@@ -53,6 +53,78 @@
             ],
             "time": "2020-12-28T12:54:39+00:00",
             "published-time": "2020-12-28T15:05:43+00:00"
+        },
+        {
+            "name": "grommasdietz/kirby-option-open",
+            "version": "2.0.0",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/grommasdietz/kirby-option-open.git",
+                "reference": "204c46b7dadb28eda6c1af7f50017bc42f40c8e4"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/grommasdietz/kirby-option-open/zipball/204c46b7dadb28eda6c1af7f50017bc42f40c8e4",
+                "reference": "204c46b7dadb28eda6c1af7f50017bc42f40c8e4",
+                "shasum": ""
+            },
+            "require": {
+                "getkirby/composer-installer": "^1.2",
+                "php": "^8.3"
+            },
+            "conflict": {
+                "getkirby/cms": "<6.0.1 || >=7.0",
+                "grommasdietz/kirby-blueprint-open": "*"
+            },
+            "require-dev": {
+                "friendsofphp/php-cs-fixer": "^3.93",
+                "getkirby/cms": "^6.0.1",
+                "grommasdietz/kirby-batch-actions": "^1.0",
+                "phpunit/phpunit": "^12.5",
+                "vimeo/psalm": "^7.13.2"
+            },
+            "suggest": {
+                "grommasdietz/kirby-batch-actions": "Keeps the batch actions of lists that open their entries elsewhere",
+                "grommasdietz/kirby-model-dialog": "Provides the dialogs for open: dialog",
+                "grommasdietz/kirby-model-drawer": "Provides the drawers for open: drawer"
+            },
+            "type": "kirby-plugin",
+            "extra": {
+                "kirby": {
+                    "compatible": "^6.0.1"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "GrommasDietz\\Open\\": "lib/"
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Grommas Dietz",
+                    "email": "info@grommas-dietz.com",
+                    "homepage": "https://grommas-dietz.com",
+                    "role": "Developer"
+                }
+            ],
+            "description": "Opens the pages and files of list, picker and buttons fields in a drawer or dialog",
+            "keywords": [
+                "kirby",
+                "kirby-cms",
+                "kirby-plugin",
+                "kirby6"
+            ],
+            "support": {
+                "docs": "https://github.com/grommasdietz/kirby-option-open/blob/main/README.md",
+                "issues": "https://github.com/grommasdietz/kirby-option-open/issues",
+                "source": "https://github.com/grommasdietz/kirby-option-open"
+            },
+            "time": "2026-12-21T13:01:58+00:00",
+            "published-time": "2026-12-21T13:17:01+00:00"
         }
     ],
     "packages-dev": [

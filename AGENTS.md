@@ -8,6 +8,7 @@ Repository guide for the Kirby Model Drawer plugin (`grommasdietz/model-drawer`)
 - Plugin entry: `index.php` registers `App::plugin('grommasdietz/model-drawer', ...)`. PHP code lives under `lib` (namespace `GrommasDietz\\ModelDrawer\\`).
 - Panel source lives under `src` and builds with `kirbyup` into `index.js`.
 - Keep the handle `grommasdietz/model-drawer`, its options and translations `grommasdietz.model-drawer.*` and the names of blueprints, fields and stored values stable. Sites configure and store them.
+- `kirby-option-open` is required and installed from Packagist. It adds `open: drawer` to fields.
 - `playground` is the self-contained Kirby site for integration and browser tests.
 - Focused commands: `pnpm lint`, `pnpm run test:browser`, `composer test` and `composer psalm`.
 - Release process: [docs/maintenance/workflow.md](docs/maintenance/workflow.md). Contributor workflow: [CONTRIBUTING.md](CONTRIBUTING.md). Security policy: [SECURITY.md](SECURITY.md).
