@@ -1,6 +1,6 @@
 # Kirby Model Drawer
 
-Open page and file views in a drawer in the [Kirby CMS](https://getkirby.com) Panel. The drawer is the view itself, with its tabs, fields, buttons and lock, so editors stay where they came from.
+Open page and file views in a drawer in the [Kirby CMS](https://getkirby.com) Panel, on top of the current view. The drawer is the view itself: its tabs, fields and buttons, and Kirby's lock while another user edits the page.
 
 ## Requirements
 

@@ -1,6 +1,6 @@
 # Usage
 
-Opens page and file views in a drawer. The drawer is the view itself, with its tabs, fields, buttons, lock and form controls, so editors stay where they came from.
+Opens page and file views in a drawer, on top of the current view. The drawer is the view itself: its tabs, fields, buttons and form controls, and Kirby's lock while another user edits the page.
 
 The plugin only provides the drawers. Fields, buttons and other plugins decide when to open them. [Kirby Blueprint Open](https://github.com/grommasdietz/kirby-blueprint-open) adds the `open: drawer` option to list, picker and buttons fields.
 
