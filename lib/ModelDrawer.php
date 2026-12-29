@@ -72,8 +72,8 @@ final class ModelDrawer
     }
 
     /**
-     * @param string|null $size Drawer width, the `size` query parameter by default
-     * @param bool|null $expand Whether a button opens the full view, the `expand` query parameter by default
+     * @param $size Drawer width, the `size` query parameter by default
+     * @param $expand Whether a button opens the full view, the `expand` query parameter by default
      */
     public static function from(
         PageViewController|FileViewController $controller,
