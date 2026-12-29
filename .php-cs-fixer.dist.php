@@ -3,6 +3,8 @@
 $finder = PhpCsFixer\Finder::create()
     ->in(__DIR__)
     ->name('*.php')
+    // Composer installs companion plugins here
+    ->notPath('#^site/#')
     ->exclude([
         '.git',
         '.github',
